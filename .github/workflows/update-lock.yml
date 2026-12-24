@@ -1,39 +1,55 @@
-name: Update lock
+name: Update dependencies
 
 on:
   schedule:
-    - cron: "0 4 * * 1"
+    - cron: "7 4 * * *"
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}
-  cancel-in-progress: true
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   update:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: cachix/install-nix-action@v32
-      - name: Update lock
-        run: nix flake update
-      - name: Create PR
-        id: pr
-        uses: peter-evans/create-pull-request@v8
         with:
-          commit-message: "chore: update locks"
-          title: "chore: update locks"
-          body: "Automated weekly flake input refresh."
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+      - run: nix flake update
+      - run: nix eval --no-update-lock-file --raw .#devShells.x86_64-linux.default.drvPath
+      - uses: actions/setup-node@v7
+        with:
+          node-version: latest
+          package-manager-cache: false
+      - run: npm update --package-lock-only --ignore-scripts --no-audit --no-fund
+      - id: pr
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
+        with:
+          token: ${{ secrets.DEPENDENCY_UPDATE_TOKEN }}
           branch: chore/update-lock
           delete-branch: true
-          labels: automated
-      - name: Auto-merge
-        if: steps.pr.outputs.pull-request-number
+          title: "chore: update dependencies"
+          commit-message: "chore: update dependencies"
+          add-paths: |
+            flake.lock
+            package-lock.json
+      - if: vars.AUTO_MERGE_DEPENDENCIES == 'true' && steps.pr.outputs.pull-request-operation == 'created'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --squash --auto "${{ steps.pr.outputs.pull-request-number }}"
+          GH_TOKEN: ${{ secrets.DEPENDENCY_UPDATE_TOKEN }}
+          PR: ${{ steps.pr.outputs.pull-request-number }}
+          HEAD_SHA: ${{ steps.pr.outputs.pull-request-head-sha }}
+          QUERY: |
+            mutation($id: ID!, $head: GitObjectID!) {
+              enablePullRequestAutoMerge(input: {pullRequestId: $id, expectedHeadOid: $head, mergeMethod: SQUASH}) {
+                clientMutationId
+              }
+            }
+        run: |
+          id=$(gh pr view "$PR" --json id --jq .id)
+          gh api graphql -f id="$id" -f head="$HEAD_SHA" -f query="$QUERY"
