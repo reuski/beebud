@@ -1,5 +1,5 @@
-import { flightGateProfile, type SignalStatus } from './signals';
-import { type CurrentWeather, isWetWeatherCode, type WeatherSlot } from './weather';
+import { flightGateProfile, type SignalStatus } from './signals.ts';
+import { type CurrentWeather, isWetWeatherCode, type WeatherSlot } from './weather.ts';
 
 export type WeatherData = {
 	time: string;
@@ -22,41 +22,23 @@ export type FlightSuitability = {
 };
 
 function red(reason: string, detail: string): FlightSuitability {
-	return {
-		status: 'red',
-		score: 0,
-		reason,
-		detail,
-	};
+	return { status: 'red', score: 0, reason, detail };
 }
 
-function yellow(reason: string, detail: string, score = 55): FlightSuitability {
-	return {
-		status: 'yellow',
-		score,
-		reason,
-		detail,
-	};
+function yellow(reason: string, detail: string, score: number): FlightSuitability {
+	return { status: 'yellow', score, reason, detail };
 }
 
 export function calculateFlightSuitability(weather: WeatherData): FlightSuitability {
-	const {
-		time,
-		temperature,
-		windSpeed,
-		windGusts,
-		precipitationProbability,
-		isRaining,
-		isDay,
-		weatherCode,
-	} = weather;
+	const { time, temperature, windSpeed, windGusts, precipitationProbability, isRaining, isDay } =
+		weather;
 	const profile = flightGateProfile(time);
 
 	if (!isDay) {
 		return red('Night lock', 'No flight or inspection until first light.');
 	}
 
-	if (isRaining || (precipitationProbability === null && isWetWeatherCode(weatherCode))) {
+	if (isRaining || (precipitationProbability === null && isWetWeatherCode(weather.weatherCode))) {
 		return red('Precip active', 'Wet weather on site. Keep the hive sealed.');
 	}
 

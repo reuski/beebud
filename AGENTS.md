@@ -1,66 +1,9 @@
-## Product
+# Beebud
 
-Beebud is a single-author hobby weather HUD for fixed apiaries. It turns
-Open-Meteo data into flight status, forecast windows, ops alerts, and
-site-condition signals.
+Single-apiary weather HUD. Use Node.js and npm (`nix develop`), SvelteKit 3, Svelte 5 runes, strict TypeScript 7 and Biome. Use `node:test` and explicit `.ts` imports for modules run by Node.
 
-## Stack
-
-- Bun
-- Svelte 5 runes + SvelteKit 2
-- TypeScript strict
-- Zod
-- Biome
-- `svelte-adapter-bun`
-
-## Commands
-
-- `bun install`
-- `bun run dev`
-- `bun run check`
-- `bun run test`
-- `bun run lint`
-- `bun run build`
-
-## Runtime contract
-
-- `APIARY_LAT` and `APIARY_LON` are required server env vars; copy `.env.example`.
-- No API key is required.
-- Do not commit real apiary names, coordinates, `.env` files, local deployment
-  paths, or private contact details beyond the public author identity.
-- `src/routes/+layout.server.ts` is the only weather loader.
-- It fetches Open-Meteo MET Norway current/hourly, forecast daily astronomy, and
-  ensemble hourly data from `icon_seamless` and `ecmwf_ifs025`.
-- Validate external payloads with Zod before normalization.
-- Fail closed with `Weather API failed`.
-- Keep apiary coordinates server-only.
-- Keep public examples blank or synthetic.
-
-## Code map
-
-```text
-src/
-  routes/                 app shell, weather loader, dashboard
-  lib/components/ui/      BlockHeader, Logo, Panel, Topbar
-  lib/components/weather/ DayTabs, FlightPanel, ForecastGrid, OpsPanel, SitePanel
-  lib/server/             weather-cache.ts
-  lib/utils/              ensemble, flight, forecast, ops, site, weather, weather-api
-```
-
-## Rules
-
-- Keep the project minimal and single-author; do not add contributor workflows,
-  governance docs, or social metadata.
-- Use Svelte 5 runes for props, state, and derived values.
-- Do not add legacy component APIs: `export let`, `$:`, `createEventDispatcher`, or
-  legacy slots.
-- Prefer callback props over dispatchers.
-- Keep domain logic pure in `src/lib/utils/`.
-- Keep fetch, caching, and env access on the server.
-- Prefer native platform APIs and existing dependencies. Add packages only when
-  unavoidable.
-- Preserve strict typing and validate data at the boundary.
-- Preserve the existing HUD language: hard borders, dense dividers, uppercase mono
-  labels, signal colors, scoped component CSS, and global tokens in `src/app.css`.
-- Keep primary controls at least `var(--space-touch)` where practical.
-- Do not add Tailwind, soft-card styling, broad radii, or off-theme gradients.
+- Run `npm ci`, then `npm run dev`. Set `APIARY_LAT` and `APIARY_LON` in `.env`. Never expose coordinates in client data, logs, tests or docs. Use synthetic fixtures.
+- Keep weather loading in `src/routes/+layout.server.ts`, caching in `src/lib/server/` and pure calculations in `src/lib/utils/`. Validate Open-Meteo responses with Zod before use. Fail closed with `Weather API failed`.
+- Use apiary-local time. MET Norway supplies today; prefer ICON through D+4 and ECMWF thereafter. Fall back only to a complete ensemble day. Keep seasonal gates in `signals.ts`.
+- Use callback props, scoped CSS and `src/app.css` tokens. Preserve hard borders, uppercase mono labels, signal colors and touch-sized controls.
+- Run `npm run check`, `npm test`, `npm run lint` and `npm run build` before handoff. Keep regression tests focused on decisions, boundaries and failure modes.

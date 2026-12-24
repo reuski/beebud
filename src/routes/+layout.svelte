@@ -1,83 +1,43 @@
 <script lang="ts">
 import '../app.css';
 import { onMount } from 'svelte';
+import Topbar from '#lib/components/ui/Topbar.svelte';
 import { invalidate } from '$app/navigation';
-import favicon from '$lib/assets/favicon.svg?url';
-import Topbar from '$lib/components/ui/Topbar.svelte';
 import type { LayoutProps } from './$types';
-
-const WEATHER_DEPENDENCY = 'data:weather';
 
 const { children, data }: LayoutProps = $props();
 
 onMount(() => {
-	let timeoutId: number | null = null;
-	let refreshPromise: Promise<void> | null = null;
+	let timer: number;
+	let refreshing: Promise<void> | undefined;
+	let disposed = false;
 
-	const refresh = () => {
-		if (document.visibilityState !== 'visible' || !navigator.onLine) {
-			return refreshPromise;
-		}
+	function schedule() {
+		if (disposed) return;
+		window.clearTimeout(timer);
+		const interval = Math.max(60_000, data.weather.current.interval * 1000);
+		timer = window.setTimeout(refresh, interval - (Date.now() % interval));
+	}
 
-		refreshPromise ??= invalidate(WEATHER_DEPENDENCY).finally(() => {
-			refreshPromise = null;
-		});
-
-		return refreshPromise;
-	};
-
-	const schedule = () => {
-		const intervalMs = Math.max(60_000, data.weather.current.interval * 1000);
-		const remainder = Date.now() % intervalMs;
-		const delay = remainder === 0 ? intervalMs : intervalMs - remainder;
-
-		timeoutId = window.setTimeout(async () => {
-			await refresh();
+	function refresh() {
+		if (document.hidden || !navigator.onLine || refreshing) return;
+		refreshing = invalidate('data:weather').finally(() => {
+			refreshing = undefined;
 			schedule();
-		}, delay);
-	};
-
-	const reschedule = () => {
-		if (timeoutId !== null) {
-			window.clearTimeout(timeoutId);
-		}
-
-		schedule();
-	};
-
-	const handleOnline = async () => {
-		await refresh();
-		reschedule();
-	};
-
-	const handleVisibilityChange = async () => {
-		if (document.visibilityState !== 'visible') {
-			return;
-		}
-
-		await refresh();
-		reschedule();
-	};
+		});
+	}
 
 	schedule();
-	window.addEventListener('online', handleOnline);
-	document.addEventListener('visibilitychange', handleVisibilityChange);
-
+	window.addEventListener('online', refresh);
+	document.addEventListener('visibilitychange', refresh);
 	return () => {
-		if (timeoutId !== null) {
-			window.clearTimeout(timeoutId);
-		}
-
-		window.removeEventListener('online', handleOnline);
-		document.removeEventListener('visibilitychange', handleVisibilityChange);
+		disposed = true;
+		window.clearTimeout(timer);
+		window.removeEventListener('online', refresh);
+		document.removeEventListener('visibilitychange', refresh);
 	};
 });
 </script>
-
-<svelte:head>
-	<meta name="viewport" content="width=device-width, initial-scale=1" />
-	<link rel="icon" href={favicon} />
-</svelte:head>
 
 <Topbar weather={data.weather} />
 

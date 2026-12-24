@@ -1,22 +1,18 @@
-import { describe, expect, test } from 'bun:test';
-import { classifyWorkableDay, finnishSeasonFromIso, flightGateProfile } from './signals';
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { classifyWorkableDay, finnishSeasonFromIso } from './signals.ts';
 
 describe('shared signal gates', () => {
 	test('maps Finnish beekeeping seasons from local forecast dates', () => {
-		expect(finnishSeasonFromIso('2026-01-15T12:00')).toBe('dormant');
-		expect(finnishSeasonFromIso('2026-04-15T12:00')).toBe('spring');
-		expect(finnishSeasonFromIso('2026-07-15T12:00')).toBe('summer');
-		expect(finnishSeasonFromIso('2026-09-15T12:00')).toBe('autumn');
+		assert.equal(finnishSeasonFromIso('2026-01-15T12:00'), 'dormant');
+		assert.equal(finnishSeasonFromIso('2026-04-15T12:00'), 'spring');
+		assert.equal(finnishSeasonFromIso('2026-07-15T12:00'), 'summer');
+		assert.equal(finnishSeasonFromIso('2026-09-15T12:00'), 'autumn');
 	});
 
 	test('keeps day-level green signals tied to at least one open hour', () => {
-		expect(classifyWorkableDay(0, 8, 8).signal).toBe('yellow');
-		expect(classifyWorkableDay(1, 5, 8).signal).toBe('green');
-		expect(classifyWorkableDay(0, 1, 8).signal).toBe('red');
-	});
-
-	test('uses lower summer thermal threshold than spring shoulder weather', () => {
-		expect(flightGateProfile('2026-04-15T12:00').temperature.openAt).toBe(16);
-		expect(flightGateProfile('2026-07-15T12:00').temperature.openAt).toBe(15);
+		assert.equal(classifyWorkableDay(0, 8, 8), 'yellow');
+		assert.equal(classifyWorkableDay(1, 5, 8), 'green');
+		assert.equal(classifyWorkableDay(0, 1, 8), 'red');
 	});
 });

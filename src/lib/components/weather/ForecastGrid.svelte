@@ -1,12 +1,8 @@
 <script lang="ts">
-import type { ForecastSlot } from '$lib/utils/forecast';
-import { signalStatusLabels } from '$lib/utils/signals';
+import type { ForecastSlot } from '#lib/utils/forecast.ts';
+import { signalStatusLabels } from '#lib/utils/signals.ts';
 
-const { forecast } = $props<{ forecast: ForecastSlot[] }>();
-
-function statusLabel(status: ForecastSlot['suitability']) {
-	return signalStatusLabels[status];
-}
+const { forecast }: { forecast: ForecastSlot[] } = $props();
 </script>
 
 <div class="forecast-track-shell">
@@ -15,11 +11,11 @@ function statusLabel(status: ForecastSlot['suitability']) {
 			<span class="empty-label">No daylight slots</span>
 		</div>
 	{:else}
-		<div class="forecast-track" style={`--slot-count: ${forecast.length}`}>
+		<div class="forecast-track" style:--slot-count={forecast.length}>
 			{#each forecast as slot (slot.time)}
 				<article
-					class="forecast-item {slot.suitability} {slot.isWindow ? 'window' : ''}"
-					aria-label={`${slot.time} ${statusLabel(slot.suitability)}, ${slot.temp} degrees`}
+					class={['forecast-item', slot.suitability, { window: slot.isWindow }]}
+					aria-label={`${slot.time} ${signalStatusLabels[slot.suitability]}, ${slot.temp} degrees`}
 				>
 					<div class="slot-header">
 						<span class="slot-time">{slot.time}</span>

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import Logo from '$lib/components/ui/Logo.svelte';
-import { apiaryDateTime } from '$lib/utils/weather';
+import Logo from '#lib/components/ui/Logo.svelte';
+import { apiaryDateTime } from '#lib/utils/weather.ts';
 
 type TopbarWeather = {
 	timezone: string;

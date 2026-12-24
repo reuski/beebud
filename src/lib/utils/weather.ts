@@ -2,7 +2,6 @@ export type WeatherSource = 'metno' | 'icon-ensemble' | 'ecmwf-ensemble';
 
 export type WeatherSlot = {
 	time: string;
-	source: WeatherSource;
 	temperature: number;
 	windSpeed: number;
 	windGusts: number;
@@ -24,16 +23,12 @@ export type WeatherDay = {
 	daylightDuration: number;
 	temperatureMax: number;
 	temperatureMin: number;
-	precipitationSum: number;
 	precipitationHours: number;
-	weatherCode: number;
 	windSpeedMax: number;
-	windGustsMax: number;
 	slots: WeatherSlot[];
 };
 
 export type CurrentWeather = {
-	source: 'metno';
 	time: string;
 	interval: number;
 	temperature: number;
@@ -48,11 +43,11 @@ export type CurrentWeather = {
 	isDay: boolean;
 };
 
-export const wetWeatherCodes = new Set([
+const wetWeatherCodes = new Set([
 	51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99,
 ]);
 
-export const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 export function isWetWeatherCode(weatherCode?: number | null): boolean {
 	return weatherCode !== undefined && weatherCode !== null && wetWeatherCodes.has(weatherCode);
@@ -66,7 +61,7 @@ export function apiaryIsoHour(date: Date, timezone: string): string {
 			month: '2-digit',
 			day: '2-digit',
 			hour: '2-digit',
-			hour12: false,
+			hourCycle: 'h23',
 		})
 			.formatToParts(date)
 			.map(({ type, value }) => [type, value]),
@@ -75,15 +70,11 @@ export function apiaryIsoHour(date: Date, timezone: string): string {
 	return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:00`;
 }
 
-export function apiaryDateKey(date: Date, timezone: string): string {
-	return apiaryIsoHour(date, timezone).slice(0, 10);
-}
-
 function localDateTimeWithSeconds(localDateTime: string): string {
 	return localDateTime.length === 16 ? `${localDateTime}:00` : localDateTime;
 }
 
-export function utcOffsetLabel(utcOffsetSeconds: number): string {
+function utcOffsetLabel(utcOffsetSeconds: number): string {
 	const sign = utcOffsetSeconds >= 0 ? '+' : '-';
 	const absolute = Math.abs(utcOffsetSeconds);
 	const hours = String(Math.floor(absolute / 3600)).padStart(2, '0');

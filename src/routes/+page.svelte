@@ -1,27 +1,27 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import BlockHeader from '$lib/components/ui/BlockHeader.svelte';
-import Panel from '$lib/components/ui/Panel.svelte';
-import DayTabs from '$lib/components/weather/DayTabs.svelte';
-import FlightPanel from '$lib/components/weather/FlightPanel.svelte';
-import ForecastGrid from '$lib/components/weather/ForecastGrid.svelte';
-import OpsPanel from '$lib/components/weather/OpsPanel.svelte';
-import SitePanel from '$lib/components/weather/SitePanel.svelte';
+import BlockHeader from '#lib/components/ui/BlockHeader.svelte';
+import Panel from '#lib/components/ui/Panel.svelte';
+import DayTabs from '#lib/components/weather/DayTabs.svelte';
+import FlightPanel from '#lib/components/weather/FlightPanel.svelte';
+import ForecastGrid from '#lib/components/weather/ForecastGrid.svelte';
+import OpsPanel from '#lib/components/weather/OpsPanel.svelte';
+import SitePanel from '#lib/components/weather/SitePanel.svelte';
+import { assessCurrentWeather } from '#lib/utils/flight.ts';
 import {
-	assessCurrentWeather,
 	buildDaySummaries,
 	buildForecast,
 	currentPrecipitationLabel,
 	forecastLabel,
 	forecastWindowSummary,
-} from '$lib/utils/forecast';
-import { buildOpsModel } from '$lib/utils/ops';
-import { buildSiteModel } from '$lib/utils/site';
+} from '#lib/utils/forecast.ts';
+import { buildOpsModel } from '#lib/utils/ops.ts';
+import { buildSiteModel } from '#lib/utils/site.ts';
 import type { PageProps } from './$types';
 
 function selectedDayIndex(days: { dateKey: string }[], selectedDateKey: string | null): number {
 	const match = days.findIndex((day) => day.dateKey === selectedDateKey);
-	return match >= 0 ? match : 0;
+	return Math.max(match, 0);
 }
 
 const { data }: PageProps = $props();

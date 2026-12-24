@@ -1,6 +1,5 @@
 export type SignalStatus = 'green' | 'yellow' | 'red';
 export type FinnishSeason = 'dormant' | 'spring' | 'summer' | 'autumn';
-export type OutlookStatus = 'good' | 'fair' | 'poor';
 
 export type RangeGate = {
 	optimalLow: number;
@@ -10,7 +9,6 @@ export type RangeGate = {
 };
 
 export type FlightGateProfile = {
-	season: FinnishSeason;
 	dormant: boolean;
 	temperature: {
 		lockBelow: number;
@@ -29,18 +27,11 @@ export type FlightGateProfile = {
 };
 
 export type NectarGateProfile = {
-	season: FinnishSeason;
 	active: boolean;
 	temperature: RangeGate;
 	humidity: RangeGate;
 	vapourPressureDeficit: RangeGate;
 	shortwaveRadiation: RangeGate;
-};
-
-export type WorkableDaySignal = {
-	status: OutlookStatus;
-	signal: SignalStatus;
-	availability: number;
 };
 
 export const signalStatusLabels = {
@@ -49,11 +40,25 @@ export const signalStatusLabels = {
 	red: 'Lock',
 } as const satisfies Record<SignalStatus, string>;
 
-const DEFAULT_SEASON: FinnishSeason = 'summer';
+const FLIGHT_SHOULDER_GATES = {
+	temperature: {
+		lockBelow: 12,
+		openAt: 16,
+	},
+	wind: {
+		limitAt: 5,
+		lockAt: 8,
+		gustLimitAt: 8,
+		gustLockAt: 12,
+	},
+	precipitation: {
+		limitProbability: 40,
+		lockProbability: 70,
+	},
+} as const;
 
 const FLIGHT_GATE_PROFILES = {
 	dormant: {
-		season: 'dormant',
 		dormant: true,
 		temperature: {
 			lockBelow: 12,
@@ -71,25 +76,10 @@ const FLIGHT_GATE_PROFILES = {
 		},
 	},
 	spring: {
-		season: 'spring',
 		dormant: false,
-		temperature: {
-			lockBelow: 12,
-			openAt: 16,
-		},
-		wind: {
-			limitAt: 5,
-			lockAt: 8,
-			gustLimitAt: 8,
-			gustLockAt: 12,
-		},
-		precipitation: {
-			limitProbability: 40,
-			lockProbability: 70,
-		},
+		...FLIGHT_SHOULDER_GATES,
 	},
 	summer: {
-		season: 'summer',
 		dormant: false,
 		temperature: {
 			lockBelow: 11,
@@ -107,28 +97,13 @@ const FLIGHT_GATE_PROFILES = {
 		},
 	},
 	autumn: {
-		season: 'autumn',
 		dormant: false,
-		temperature: {
-			lockBelow: 12,
-			openAt: 16,
-		},
-		wind: {
-			limitAt: 5,
-			lockAt: 8,
-			gustLimitAt: 8,
-			gustLockAt: 12,
-		},
-		precipitation: {
-			limitProbability: 40,
-			lockProbability: 70,
-		},
+		...FLIGHT_SHOULDER_GATES,
 	},
 } as const satisfies Record<FinnishSeason, FlightGateProfile>;
 
 const NECTAR_GATE_PROFILES = {
 	dormant: {
-		season: 'dormant',
 		active: false,
 		temperature: {
 			optimalLow: 15,
@@ -156,7 +131,6 @@ const NECTAR_GATE_PROFILES = {
 		},
 	},
 	spring: {
-		season: 'spring',
 		active: true,
 		temperature: {
 			optimalLow: 14,
@@ -184,7 +158,6 @@ const NECTAR_GATE_PROFILES = {
 		},
 	},
 	summer: {
-		season: 'summer',
 		active: true,
 		temperature: {
 			optimalLow: 16,
@@ -212,7 +185,6 @@ const NECTAR_GATE_PROFILES = {
 		},
 	},
 	autumn: {
-		season: 'autumn',
 		active: true,
 		temperature: {
 			optimalLow: 13,
@@ -243,15 +215,13 @@ const NECTAR_GATE_PROFILES = {
 
 function monthFromIso(iso?: string): number | null {
 	const match = iso?.match(/^\d{4}-(\d{2})-/);
-	if (!match) return null;
-
-	const month = Number(match[1]);
+	const month = match ? Number(match[1]) : 0;
 	return month >= 1 && month <= 12 ? month : null;
 }
 
 export function finnishSeasonFromIso(iso?: string): FinnishSeason {
 	const month = monthFromIso(iso);
-	if (month === null) return DEFAULT_SEASON;
+	if (month === null) return 'summer';
 	if (month >= 4 && month <= 5) return 'spring';
 	if (month >= 6 && month <= 8) return 'summer';
 	if (month >= 9 && month <= 10) return 'autumn';
@@ -270,7 +240,7 @@ export function classifyWorkableDay(
 	greenHours: number,
 	yellowHours: number,
 	daylightHours: number,
-): WorkableDaySignal {
+): SignalStatus {
 	const workableHours = greenHours + yellowHours;
 	const availability = daylightHours > 0 ? (greenHours + yellowHours * 0.55) / daylightHours : 0;
 
@@ -279,24 +249,12 @@ export function classifyWorkableDay(
 		(greenHours >= 2 && workableHours >= 3) ||
 		(greenHours >= 1 && availability >= 0.45)
 	) {
-		return {
-			status: 'good',
-			signal: 'green',
-			availability,
-		};
+		return 'green';
 	}
 
 	if (greenHours >= 1 || workableHours >= 2 || availability >= 0.18) {
-		return {
-			status: 'fair',
-			signal: 'yellow',
-			availability,
-		};
+		return 'yellow';
 	}
 
-	return {
-		status: 'poor',
-		signal: 'red',
-		availability,
-	};
+	return 'red';
 }

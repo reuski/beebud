@@ -1,5 +1,5 @@
-import { assessCurrentWeather, assessWeatherSlot, type FlightStatus } from './flight';
-import { classifyWorkableDay, flightGateProfile } from './signals';
+import { assessWeatherSlot, type FlightStatus } from './flight.ts';
+import { classifyWorkableDay, flightGateProfile } from './signals.ts';
 import {
 	apiaryIsoHour,
 	type CurrentWeather,
@@ -7,15 +7,13 @@ import {
 	shortDayLabel,
 	type WeatherDay,
 	type WeatherSlot,
-} from './weather';
+} from './weather.ts';
 
 export type ForecastSlot = {
 	time: string;
 	temp: number;
 	wind: number;
 	gust: number;
-	precipitation: number;
-	precipitationProbability: number | null;
 	riskLabel: string | null;
 	suitability: FlightStatus;
 	isWindow: boolean;
@@ -29,14 +27,12 @@ export type DaySummary = {
 	date: string;
 	dateKey: string;
 	status: FlightStatus;
-	metricLabel: string | null;
-	rain: string | null;
+	metricLabel: string;
 };
 
 function findWindowStart(slots: ForecastDraft[]): number {
 	const firstGreen = slots.findIndex((slot) => slot.suitability === 'green');
-	if (firstGreen >= 0) return firstGreen;
-	return slots.findIndex((slot) => slot.suitability === 'yellow');
+	return firstGreen >= 0 ? firstGreen : slots.findIndex((slot) => slot.suitability === 'yellow');
 }
 
 function applyWindow(slots: ForecastDraft[]): ForecastSlot[] {
@@ -77,19 +73,11 @@ export function buildDaySummaries(days: WeatherDay[], timezone: string, now: Dat
 
 		for (const slot of assessTarget) {
 			const slotStatus = assessWeatherSlot(slot).status;
-			if (slotStatus === 'green') {
-				greenHours++;
-			} else if (slotStatus === 'yellow') {
-				yellowHours++;
-			}
+			if (slotStatus === 'green') greenHours++;
+			else if (slotStatus === 'yellow') yellowHours++;
 		}
 
-		const status: FlightStatus = classifyWorkableDay(
-			greenHours,
-			yellowHours,
-			assessTarget.length,
-		).signal;
-
+		const status: FlightStatus = classifyWorkableDay(greenHours, yellowHours, assessTarget.length);
 		let maxProb = 0;
 		let totalPrecip = 0;
 		let hasProb = false;
@@ -109,8 +97,6 @@ export function buildDaySummaries(days: WeatherDay[], timezone: string, now: Dat
 				: !hasProb && totalPrecip > 0.1
 					? `${totalPrecip.toFixed(1)}mm`
 					: null;
-		const metricLabel = rain ?? `WND ${Math.round(day.windSpeedMax)}`;
-
 		const date = dateFromKey(day.dateKey);
 
 		return {
@@ -118,8 +104,7 @@ export function buildDaySummaries(days: WeatherDay[], timezone: string, now: Dat
 			date: `${date.getDate()}/${date.getMonth() + 1}`,
 			dateKey: day.dateKey,
 			status,
-			metricLabel,
-			rain,
+			metricLabel: rain ?? `WND ${Math.round(day.windSpeedMax)}`,
 		};
 	});
 }
@@ -137,16 +122,9 @@ export function buildForecast(
 	const daylightSlots = targetDay.slots.filter(
 		(slot) => slot.isDay && (targetDay.dayIndex !== 0 || slot.time >= nowIso),
 	);
-
-	const picked =
-		daylightSlots.length <= 8
-			? daylightSlots
-			: targetDay.dayIndex === 0
-				? daylightSlots.slice(0, 8)
-				: (() => {
-						const skip = Math.floor((daylightSlots.length - 8) / 2);
-						return daylightSlots.slice(skip, skip + 8);
-					})();
+	const excess = Math.max(0, daylightSlots.length - 8);
+	const skip = targetDay.dayIndex === 0 ? 0 : Math.floor(excess / 2);
+	const picked = daylightSlots.slice(skip, skip + 8);
 
 	return applyWindow(
 		picked.map((slot) => {
@@ -156,9 +134,6 @@ export function buildForecast(
 				temp: Math.round(slot.temperature),
 				wind: Math.round(slot.windSpeed),
 				gust: Math.round(slot.windGusts),
-				precipitation: Math.round(slot.precipitation * 10) / 10,
-				precipitationProbability:
-					slot.precipitationProbability === null ? null : Math.round(slot.precipitationProbability),
 				riskLabel: precipitationRiskLabel(slot),
 				suitability: assessment.status,
 			};
@@ -190,8 +165,7 @@ export function forecastWindowSummary(forecast: ForecastSlot[]): string {
 	const start = forecast.find((slot) => slot.isWindowStart);
 	if (!start) return 'No viable window';
 
-	const windowSlots = forecast.filter((slot) => slot.isWindow);
-	const end = windowSlots.at(-1);
+	const end = forecast.findLast((slot) => slot.isWindow);
 	if (!end || end.time === start.time) return `Open ${start.time}`;
 
 	return `Open ${start.time}-${end.time}`;
@@ -200,5 +174,3 @@ export function forecastWindowSummary(forecast: ForecastSlot[]): string {
 export function currentPrecipitationLabel(current: CurrentWeather): string {
 	return current.precipitation > 0.1 ? `${current.precipitation.toFixed(1)} mm` : 'Dry';
 }
-
-export { assessCurrentWeather };

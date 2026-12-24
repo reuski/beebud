@@ -1,217 +1,121 @@
-import { describe, expect, test } from 'bun:test';
-import { buildOpsModel } from './ops';
-import type { WeatherDay, WeatherSlot } from './weather';
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { day, slot } from './fixtures.ts';
+import { buildOpsModel } from './ops.ts';
+import type { WeatherDay, WeatherSlot } from './weather.ts';
 
-function slot(time: string, values: Partial<WeatherSlot> = {}): WeatherSlot {
-	return {
-		time,
-		source: 'metno',
-		temperature: 18,
-		windSpeed: 2,
-		windGusts: 4,
-		precipitation: 0,
-		precipitationProbability: null,
-		humidity: 55,
-		vapourPressureDeficit: 0.8,
-		shortwaveRadiation: 500,
-		weatherCode: 1,
-		isDay: true,
-		...values,
-	};
+function slotAt(dateKey: string, hour: number, values: Partial<WeatherSlot> = {}): WeatherSlot {
+	return slot(`${dateKey}T${String(hour).padStart(2, '0')}:00`, values);
 }
 
-function day(dateKey: string, dayIndex: number, slots: WeatherSlot[]): WeatherDay {
-	return {
-		dayIndex,
-		source: 'metno',
-		dateKey,
-		sunrise: `${dateKey}T06:00`,
-		sunset: `${dateKey}T20:00`,
-		daylightDuration: 50_400,
-		temperatureMax: Math.max(...slots.map((item) => item.temperature)),
-		temperatureMin: Math.min(...slots.map((item) => item.temperature)),
-		precipitationSum: slots.reduce((sum, item) => sum + item.precipitation, 0),
-		precipitationHours: slots.filter((item) => item.precipitation > 0.1).length,
-		weatherCode: 1,
-		windSpeedMax: Math.max(...slots.map((item) => item.windSpeed)),
-		windGustsMax: Math.max(...slots.map((item) => item.windGusts)),
-		slots,
-	};
+function span(dateKey: string, hours: number[], values: Partial<WeatherSlot> = {}): WeatherSlot[] {
+	return hours.map((hour) => slotAt(dateKey, hour, values));
 }
+
+const NOW = new Date('2026-04-15T09:15:00Z');
+const ops = (days: WeatherDay[], now = NOW) => buildOpsModel(days, 'UTC', now);
 
 describe('ops view model', () => {
-	test('treats yellow-only daylight as a limited ops window instead of a lockout', () => {
-		const ops = buildOpsModel(
-			[
-				day('2026-04-15', 0, [
-					slot('2026-04-15T09:00', { temperature: 10 }),
-					slot('2026-04-15T10:00', { temperature: 12 }),
-					slot('2026-04-15T11:00', { temperature: 13 }),
-					slot('2026-04-15T12:00', { temperature: 13 }),
-					slot('2026-04-15T13:00', { temperature: 11 }),
-				]),
-				day('2026-04-16', 1, [slot('2026-04-16T12:00', { temperature: 10 })]),
-			],
-			'UTC',
-			new Date('2026-04-15T09:15:00Z'),
-		);
+	test('treats yellow-only daylight as a limited ops window', () => {
+		const model = ops([
+			day('2026-04-15', [
+				slotAt('2026-04-15', 10, { temperature: 12 }),
+				slotAt('2026-04-15', 11, { temperature: 13 }),
+				slotAt('2026-04-15', 12, { temperature: 13 }),
+				slotAt('2026-04-15', 13, { temperature: 11 }),
+			]),
+			day('2026-04-16', [slotAt('2026-04-16', 12, { temperature: 10 })], 1),
+		]);
 
-		expect(ops.bestWindow).toMatchObject({
-			dateKey: '2026-04-15',
-			startTime: '10:00',
-			endTime: '13:00',
-			status: 'yellow',
-		});
-		expect(ops.readiness.find((item) => item.type === 'open-hive')).toMatchObject({
-			status: 'yellow',
-			action: 'Limit',
-		});
-	});
-
-	test('marks days with a sustained green run as good and exposes the best window', () => {
-		const ops = buildOpsModel(
-			[
-				day('2026-04-15', 0, [
-					slot('2026-04-15T09:00', { temperature: 10 }),
-					slot('2026-04-15T10:00'),
-					slot('2026-04-15T11:00'),
-					slot('2026-04-15T12:00'),
-					slot('2026-04-15T13:00', { windSpeed: 8, windGusts: 12 }),
-				]),
-				day('2026-04-16', 1, [slot('2026-04-16T12:00', { temperature: 10 })]),
-			],
-			'UTC',
-			new Date('2026-04-15T09:15:00Z'),
-		);
-
-		expect(ops.readiness.find((item) => item.type === 'frame-pull')).toMatchObject({
-			status: 'green',
-			action: 'Go',
-		});
-		expect(ops.bestWindow).toMatchObject({
-			dateKey: '2026-04-15',
-			startTime: '10:00',
-			endTime: '13:00',
-			durationHours: 3,
-			status: 'green',
-		});
-	});
-
-	test('selects the highest-scoring window across the full forecast horizon', () => {
-		const ops = buildOpsModel(
-			[
-				day('2026-04-15', 0, [slot('2026-04-15T10:00'), slot('2026-04-15T11:00')]),
-				day('2026-04-16', 1, [slot('2026-04-16T10:00', { temperature: 10 })]),
-				day('2026-04-17', 2, [slot('2026-04-17T10:00', { temperature: 10 })]),
-				day('2026-04-18', 3, [slot('2026-04-18T10:00', { temperature: 10 })]),
-				day('2026-04-19', 4, [
-					slot('2026-04-19T10:00'),
-					slot('2026-04-19T11:00'),
-					slot('2026-04-19T12:00'),
-				]),
-			],
-			'UTC',
-			new Date('2026-04-15T09:15:00Z'),
-		);
-
-		expect(ops.bestWindow).toMatchObject({
-			dateKey: '2026-04-19',
-			startTime: '10:00',
-			endTime: '13:00',
-			durationHours: 3,
-			status: 'green',
-		});
-		expect(ops.rangeLabel).toBe('5-day range');
-	});
-
-	test('builds task readiness from windows and active alerts', () => {
-		const ops = buildOpsModel(
-			[
-				day('2026-04-15', 0, [
-					slot('2026-04-15T10:00'),
-					slot('2026-04-15T11:00'),
-					slot('2026-04-15T12:00', { precipitationProbability: 80 }),
-					slot('2026-04-15T13:00', { precipitationProbability: 80 }),
-					slot('2026-04-15T14:00', { precipitationProbability: 80 }),
-					slot('2026-04-15T15:00', { precipitationProbability: 80 }),
-					slot('2026-04-15T16:00', { precipitationProbability: 80 }),
-					slot('2026-04-15T17:00', { precipitationProbability: 80 }),
-					slot('2026-04-15T18:00', { precipitationProbability: 80 }),
-					slot('2026-04-15T19:00', { precipitationProbability: 80 }),
-				]),
-			],
-			'UTC',
-			new Date('2026-04-15T09:15:00Z'),
-		);
-
-		expect(ops.alerts[0]).toMatchObject({
-			type: 'extended-rain',
-			label: 'Precip Risk',
-		});
-		expect(ops.readiness.find((item) => item.type === 'open-hive')).toMatchObject({
-			status: 'green',
-			action: 'Go',
-			timing: 'Today 10:00–12:00',
-		});
-		expect(ops.readiness.find((item) => item.type === 'feed-check')).toMatchObject({
-			status: 'yellow',
-			action: 'Check',
-		});
-		expect(ops.readiness.find((item) => item.type === 'secure-gear')).toMatchObject({
-			status: 'green',
-			action: 'Clear',
-		});
+		assert.equal(model.bestWindow?.dateKey, '2026-04-15');
+		assert.equal(model.bestWindow?.startTime, '10:00');
+		assert.equal(model.bestWindow?.endTime, '13:00');
+		assert.equal(model.bestWindow?.status, 'yellow');
+		const openHive = model.readiness.find((item) => item.type === 'open-hive');
+		assert.equal(openHive?.status, 'yellow');
+		assert.equal(openHive?.action, 'Limit');
 	});
 
 	test('keeps mixed green and limit windows in limit status', () => {
-		const ops = buildOpsModel(
-			[
-				day('2026-04-15', 0, [
-					slot('2026-04-15T10:00'),
-					slot('2026-04-15T11:00', { temperature: 13 }),
-					slot('2026-04-15T12:00'),
-				]),
-			],
-			'UTC',
-			new Date('2026-04-15T09:15:00Z'),
-		);
+		const model = ops([
+			day('2026-04-15', [
+				slotAt('2026-04-15', 10),
+				slotAt('2026-04-15', 11, { temperature: 13 }),
+				slotAt('2026-04-15', 12),
+			]),
+		]);
 
-		expect(ops.bestWindow).toMatchObject({
-			startTime: '10:00',
-			endTime: '13:00',
-			status: 'yellow',
-		});
-		expect(ops.readiness.find((item) => item.type === 'open-hive')).toMatchObject({
-			status: 'yellow',
-			action: 'Limit',
-		});
-		expect(ops.readiness.find((item) => item.type === 'frame-pull')).toMatchObject({
-			status: 'yellow',
-			action: 'Limit',
-		});
+		assert.equal(model.bestWindow?.startTime, '10:00');
+		assert.equal(model.bestWindow?.endTime, '13:00');
+		assert.equal(model.bestWindow?.status, 'yellow');
+		const openHive = model.readiness.find((item) => item.type === 'open-hive');
+		assert.equal(openHive?.status, 'yellow');
+		assert.equal(openHive?.action, 'Limit');
+		const framePull = model.readiness.find((item) => item.type === 'frame-pull');
+		assert.equal(framePull?.status, 'yellow');
+		assert.equal(framePull?.action, 'Limit');
 	});
 
-	test('uses precipitation limit probability for sustained precip alerts', () => {
-		const ops = buildOpsModel(
-			[
-				day('2026-06-15', 0, [
-					slot('2026-06-15T09:00', { precipitationProbability: 45 }),
-					slot('2026-06-15T10:00', { precipitationProbability: 45 }),
-					slot('2026-06-15T11:00', { precipitationProbability: 45 }),
-					slot('2026-06-15T12:00', { precipitationProbability: 45 }),
-					slot('2026-06-15T13:00', { precipitationProbability: 45 }),
-					slot('2026-06-15T14:00', { precipitationProbability: 45 }),
-					slot('2026-06-15T15:00', { precipitationProbability: 45 }),
-					slot('2026-06-15T16:00', { precipitationProbability: 45 }),
-				]),
-			],
-			'UTC',
-			new Date('2026-06-15T08:15:00Z'),
+	test('selects the highest-scoring green run across the forecast horizon', () => {
+		const blocked = ['2026-04-16', '2026-04-17', '2026-04-18'].map((dateKey, index) =>
+			day(dateKey, [slotAt(dateKey, 10, { temperature: 10 })], index + 1),
 		);
+		const model = ops([
+			day('2026-04-15', span('2026-04-15', [10, 11])),
+			...blocked,
+			day('2026-04-19', span('2026-04-19', [10, 11, 12]), 4),
+		]);
 
-		expect(ops.alerts[0]).toMatchObject({
-			type: 'extended-rain',
-			label: 'Precip Risk',
-		});
+		assert.equal(model.bestWindow?.dateKey, '2026-04-19');
+		assert.equal(model.bestWindow?.startTime, '10:00');
+		assert.equal(model.bestWindow?.endTime, '13:00');
+		assert.equal(model.bestWindow?.durationHours, 3);
+		assert.equal(model.bestWindow?.status, 'green');
+		const framePull = model.readiness.find((item) => item.type === 'frame-pull');
+		assert.equal(framePull?.status, 'green');
+		assert.equal(framePull?.action, 'Go');
+		assert.equal(model.rangeLabel, '5-day range');
+	});
+
+	test('builds readiness from viable windows and sustained rain alerts', () => {
+		const model = ops([
+			day('2026-04-15', [
+				...span('2026-04-15', [10, 11]),
+				...span('2026-04-15', [12, 13, 14, 15, 16, 17, 18, 19], {
+					precipitationProbability: 80,
+				}),
+			]),
+		]);
+
+		assert.equal(model.alerts[0]?.type, 'extended-rain');
+		assert.equal(model.alerts[0]?.label, 'Precip Risk');
+		const openHive = model.readiness.find((item) => item.type === 'open-hive');
+		assert.equal(openHive?.status, 'green');
+		assert.equal(openHive?.action, 'Go');
+		assert.equal(openHive?.timing, 'Today 10:00\u201312:00');
+		const feedCheck = model.readiness.find((item) => item.type === 'feed-check');
+		assert.equal(feedCheck?.status, 'yellow');
+		assert.equal(feedCheck?.action, 'Check');
+		const secureGear = model.readiness.find((item) => item.type === 'secure-gear');
+		assert.equal(secureGear?.status, 'green');
+		assert.equal(secureGear?.action, 'Clear');
+	});
+
+	test('uses the seasonal precipitation limit for sustained alerts', () => {
+		const dateKey = '2026-06-15';
+		const now = new Date('2026-06-15T08:15:00Z');
+		const alertAt = (precipitationProbability: number) =>
+			ops(
+				[
+					day(
+						dateKey,
+						span(dateKey, [9, 10, 11, 12, 13, 14, 15, 16], { precipitationProbability }),
+					),
+				],
+				now,
+			).alerts.some((alert) => alert.type === 'extended-rain');
+
+		assert.equal(alertAt(44), false);
+		assert.equal(alertAt(45), true);
 	});
 });

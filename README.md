@@ -1,30 +1,7 @@
 # Beebud
 
-Minimal fixed-apiary weather HUD for beekeepers. It turns Open-Meteo data into
-flight status, an 8-day forecast rail, ops alerts, and site-condition signals.
+A weather HUD for a fixed apiary. Beebud turns Open-Meteo forecasts into bee flight conditions, eight days of hive inspection windows, and alerts for rain, wind, and cold.
 
-## Architecture
+Run `nix develop` for Node.js and npm. Copy `.env.example` to `.env`, set `APIARY_LAT` and `APIARY_LON`, then run `npm ci` and `npm run dev`. No API key required.
 
-- `src/routes/+layout.server.ts` is the only weather loader.
-- `src/routes/+page.server.ts` only returns parent data.
-- `src/lib/server/weather-cache.ts` provides in-memory stale-serving cache with 429 backoff.
-- `src/lib/utils/` holds pure weather, forecast, ops, and site logic.
-- Upstream payloads are validated with Zod before normalization.
-- Loader failures throw `Weather API failed`.
-
-## Data sources
-
-- Open-Meteo MET Norway current + hourly
-- Open-Meteo forecast daily astronomy
-- Open-Meteo ensemble hourly: `icon_seamless`, `ecmwf_ifs025`
-
-## Development
-
-```sh
-bun install
-bun run dev
-bun run check
-bun run test
-bun run lint
-bun run build
-```
+For production, run `npm run build` and `npm start` with both coordinates set in the server environment.

@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { DaylightInfo, EnvironmentGrid, NectarFlow } from '$lib/utils/site';
+import type { DaylightInfo, EnvironmentGrid, NectarFlow } from '#lib/utils/site.ts';
 
 const {
 	nectarFlow,
@@ -23,9 +23,10 @@ function timeFraction(hhmm: string): number {
 	return Math.min(1, Math.max(0, (hours * 60 + minutes) / 1440));
 }
 
-const arcStart = $derived(`${(timeFraction(daylight.sunrise) * 100).toFixed(2)}%`);
+const sunriseFraction = $derived(timeFraction(daylight.sunrise));
+const arcStart = $derived(`${(sunriseFraction * 100).toFixed(2)}%`);
 const arcWidth = $derived(
-	`${((timeFraction(daylight.sunset) - timeFraction(daylight.sunrise)) * 100).toFixed(2)}%`,
+	`${((timeFraction(daylight.sunset) - sunriseFraction) * 100).toFixed(2)}%`,
 );
 </script>
 
@@ -174,16 +175,7 @@ const arcWidth = $derived(
 	}
 
 	.factor,
-	.solar-card {
-		display: grid;
-		gap: var(--space-2);
-		align-content: start;
-		min-width: 0;
-		min-block-size: 5.25rem;
-		padding: var(--space-3);
-		background: var(--color-panel-alt);
-	}
-
+	.solar-card,
 	.metric-card {
 		display: grid;
 		gap: var(--space-2);

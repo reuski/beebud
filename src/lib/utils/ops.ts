@@ -1,12 +1,12 @@
-import { assessWeatherSlot, type FlightStatus } from './flight';
-import { flightGateProfile } from './signals';
+import { assessWeatherSlot, type FlightStatus } from './flight.ts';
+import { flightGateProfile } from './signals.ts';
 import {
 	apiaryIsoHour,
 	fullDayLabel,
 	isWetWeatherCode,
 	type WeatherDay,
 	type WeatherSlot,
-} from './weather';
+} from './weather.ts';
 
 export type BestWindow = {
 	dayLabel: string;
@@ -51,6 +51,8 @@ type WindowRun = {
 	score: number;
 };
 
+const SEVERITY_ORDER = { critical: 0, warning: 1 } as const;
+
 function dayLabel(slot: WeatherSlot, todayKey: string): string {
 	return fullDayLabel(slot.time.slice(0, 10), todayKey);
 }
@@ -61,15 +63,11 @@ function slotEndTimeLabel(slot: WeatherSlot): string {
 	return `${String((hour + 1) % 24).padStart(2, '0')}:${minute}`;
 }
 
-function opsRangeLabel(days: WeatherDay[]): string {
-	return `${days.length}-day range`;
-}
-
-function findQualifiedDayRuns(
+function findDayRuns(
 	slots: WeatherSlot[],
 	currentIso: string,
 	minHours: number,
-	predicate: (slot: WeatherSlot) => boolean,
+	accept: (status: FlightStatus) => boolean,
 ): WindowRun[] {
 	const daylightSlots = slots.filter((slot) => slot.time >= currentIso && slot.isDay);
 	if (daylightSlots.length === 0) return [];
@@ -81,9 +79,9 @@ function findQualifiedDayRuns(
 	for (const slot of daylightSlots) {
 		const assessment = assessWeatherSlot(slot);
 
-		if (!predicate(slot)) {
+		if (!accept(assessment.status)) {
 			if (blockSlots.length >= minHours) {
-				runs.push({ slots: [...blockSlots], score: blockScore + blockSlots.length * 8 });
+				runs.push({ slots: blockSlots, score: blockScore + blockSlots.length * 8 });
 			}
 			blockSlots = [];
 			blockScore = 0;
@@ -95,27 +93,19 @@ function findQualifiedDayRuns(
 	}
 
 	if (blockSlots.length >= minHours) {
-		runs.push({ slots: [...blockSlots], score: blockScore + blockSlots.length * 8 });
+		runs.push({ slots: blockSlots, score: blockScore + blockSlots.length * 8 });
 	}
 
 	return runs;
 }
 
-function findDayWindows(slots: WeatherSlot[], currentIso: string): WindowRun[] {
-	return findQualifiedDayRuns(
-		slots,
-		currentIso,
-		2,
-		(slot) => assessWeatherSlot(slot).status !== 'red',
-	);
-}
-
-function findWindows(days: WeatherDay[], currentIso: string): WindowRun[] {
-	const runs: WindowRun[] = [];
-
-	for (const day of days) {
-		runs.push(...findDayWindows(day.slots, currentIso));
-	}
+function findWindows(
+	days: WeatherDay[],
+	currentIso: string,
+	minHours: number,
+	accept: (status: FlightStatus) => boolean,
+): WindowRun[] {
+	const runs = days.flatMap((day) => findDayRuns(day.slots, currentIso, minHours, accept));
 
 	return runs.sort((a, b) => b.score - a.score || a.slots[0].time.localeCompare(b.slots[0].time));
 }
@@ -174,7 +164,7 @@ function findBestWindows(
 	currentIso: string,
 	todayKey: string,
 ): { best: BestWindow; next: BestWindow } {
-	const runs = findWindows(days, currentIso);
+	const runs = findWindows(days, currentIso, 2, (status) => status !== 'red');
 	if (runs.length === 0) return { best: null, next: null };
 
 	const best = runToWindow(runs[0], todayKey);
@@ -267,50 +257,27 @@ function detectAlerts(days: WeatherDay[], currentIso: string, todayKey: string):
 	}
 
 	const windLockRun = detectFirstRun(slots, 3, isWindLockSlot);
-	if (windLockRun.length > 0) {
-		const maxGust = Math.round(Math.max(...windLockRun.map((slot) => slot.windGusts)));
+	const windRun = windLockRun.length > 0 ? windLockRun : detectFirstRun(slots, 6, isWindLimitSlot);
+	if (windRun.length > 0) {
+		const critical = windLockRun.length > 0;
+		const maxGust = Math.round(Math.max(...windRun.map((slot) => slot.windGusts)));
 		alerts.push({
 			type: 'high-wind',
-			severity: 'critical',
-			label: 'Wind Lock',
-			detail: `${windLockRun.length}h wind lock, gusts to ${maxGust} m/s. Secure covers and skip frame pull.`,
-			dayLabel: dayLabel(windLockRun[0], todayKey),
-			startTime: windLockRun[0].time,
+			severity: critical ? 'critical' : 'warning',
+			label: critical ? 'Wind Lock' : 'Wind Load',
+			detail: critical
+				? `${windRun.length}h wind lock, gusts to ${maxGust} m/s. Secure covers and skip frame pull.`
+				: `${windRun.length}h wind span, gusts to ${maxGust} m/s. Frame pull risky.`,
+			dayLabel: dayLabel(windRun[0], todayKey),
+			startTime: windRun[0].time,
 		});
-	} else {
-		const windRun = detectFirstRun(slots, 6, isWindLimitSlot);
-		if (windRun.length > 0) {
-			const maxGust = Math.round(Math.max(...windRun.map((slot) => slot.windGusts)));
-			alerts.push({
-				type: 'high-wind',
-				severity: 'warning',
-				label: 'Wind Load',
-				detail: `${windRun.length}h wind span, gusts to ${maxGust} m/s. Frame pull risky.`,
-				dayLabel: dayLabel(windRun[0], todayKey),
-				startTime: windRun[0].time,
-			});
-		}
 	}
 
-	return alerts.sort((a, b) => {
-		const order = { critical: 0, warning: 1 };
-		return order[a.severity] - order[b.severity] || a.startTime.localeCompare(b.startTime);
-	});
-}
-
-function findQualifiedWindows(
-	days: WeatherDay[],
-	currentIso: string,
-	minHours: number,
-	predicate: (slot: WeatherSlot) => boolean,
-): WindowRun[] {
-	const runs: WindowRun[] = [];
-
-	for (const day of days) {
-		runs.push(...findQualifiedDayRuns(day.slots, currentIso, minHours, predicate));
-	}
-
-	return runs.sort((a, b) => b.score - a.score || a.slots[0].time.localeCompare(b.slots[0].time));
+	return alerts.sort(
+		(a, b) =>
+			SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
+			a.startTime.localeCompare(b.startTime),
+	);
 }
 
 function windowTiming(window: NonNullable<BestWindow>): string {
@@ -337,12 +304,7 @@ function buildReadiness(
 	bestWindow: BestWindow,
 	alerts: OpsAlert[],
 ): OpsReadinessItem[] {
-	const strictWindowRun = findQualifiedWindows(
-		days,
-		currentIso,
-		2,
-		(slot) => assessWeatherSlot(slot).status === 'green',
-	)[0];
+	const strictWindowRun = findWindows(days, currentIso, 2, (status) => status === 'green')[0];
 	const strictWindow = strictWindowRun ? runToWindow(strictWindowRun, todayKey) : null;
 	const windAlert = firstAlertOfType(alerts, ['high-wind']);
 	const confinementAlert = firstAlertOfType(alerts, ['cold-snap', 'extended-rain']);
@@ -456,6 +418,6 @@ export function buildOpsModel(days: WeatherDay[], timezone: string, now: Date): 
 		nextWindow: next,
 		alerts,
 		readiness: buildReadiness(days, currentIso, todayKey, best, alerts),
-		rangeLabel: opsRangeLabel(days),
+		rangeLabel: `${days.length}-day range`,
 	};
 }

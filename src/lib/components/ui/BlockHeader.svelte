@@ -22,7 +22,7 @@ const subtitleParts = $derived(subtitle.filter((part) => part.length > 0));
 
 <div class={`block-header ${className}`.trim()} data-size={size} data-prefix-tone={prefixTone}>
 	<span class="block-prefix-shell">
-		<span class="block-prefix-face" data-tone={prefixTone}>
+		<span class="block-prefix-face">
 			<span class="block-prefix-text">{prefix}</span>
 		</span>
 	</span>

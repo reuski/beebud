@@ -1,7 +1,7 @@
 <script lang="ts">
-import Panel from '$lib/components/ui/Panel.svelte';
-import type { FlightStatus as FlightStatusValue } from '$lib/utils/flight';
-import { signalStatusLabels } from '$lib/utils/signals';
+import Panel from '#lib/components/ui/Panel.svelte';
+import type { FlightStatus as FlightStatusValue } from '#lib/utils/flight.ts';
+import { signalStatusLabels } from '#lib/utils/signals.ts';
 
 const {
 	status = 'green',

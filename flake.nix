@@ -1,22 +1,20 @@
 {
-  description = "Beebud weather HUD (SvelteKit + Bun)";
-
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  description = "Beebud development shell";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
   outputs =
-    { self, nixpkgs }:
+    { nixpkgs, ... }:
     let
       systems = [
-        "x86_64-linux"
-        "aarch64-linux"
         "aarch64-darwin"
+        "aarch64-linux"
+        "x86_64-linux"
       ];
-      forAllSystems = nixpkgs.lib.genAttrs systems;
     in
     {
-      devShells = forAllSystems (system: {
+      devShells = nixpkgs.lib.genAttrs systems (system: {
         default = nixpkgs.legacyPackages.${system}.mkShellNoCC {
-          packages = [ nixpkgs.legacyPackages.${system}.bun ];
+          packages = [ nixpkgs.legacyPackages.${system}.nodejs_latest ];
         };
       });
     };

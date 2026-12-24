@@ -3,8 +3,8 @@ import {
 	type NectarGateProfile,
 	nectarGateProfile,
 	type RangeGate,
-} from './signals';
-import { apiaryIsoHour, isWetWeatherCode, type WeatherDay, type WeatherSlot } from './weather';
+} from './signals.ts';
+import { apiaryIsoHour, isWetWeatherCode, type WeatherDay, type WeatherSlot } from './weather.ts';
 
 export type DaylightInfo = {
 	sunrise: string;
@@ -41,6 +41,13 @@ export type SiteModel = {
 	environment: EnvironmentGrid;
 };
 
+type NectarMetrics = {
+	temp: number;
+	humidity: number;
+	vpd: number;
+	light: number;
+};
+
 function formatDuration(seconds: number): string {
 	const hours = Math.floor(seconds / 3600);
 	const minutes = Math.round((seconds % 3600) / 60);
@@ -75,11 +82,9 @@ function calculateDaylight(today: WeatherDay, tomorrow?: WeatherDay): DaylightIn
 function scoreRange(value: number, range: RangeGate): number {
 	if (value >= range.optimalLow && value <= range.optimalHigh) return 1;
 	if (value < range.absoluteLow || value > range.absoluteHigh) return 0;
-	if (value < range.optimalLow) {
-		return (value - range.absoluteLow) / (range.optimalLow - range.absoluteLow);
-	}
-
-	return (range.absoluteHigh - value) / (range.absoluteHigh - range.optimalHigh);
+	return value < range.optimalLow
+		? (value - range.absoluteLow) / (range.optimalLow - range.absoluteLow)
+		: (range.absoluteHigh - value) / (range.absoluteHigh - range.optimalHigh);
 }
 
 function wetPenalty(slot: WeatherSlot): number {
@@ -89,30 +94,13 @@ function wetPenalty(slot: WeatherSlot): number {
 		return slot.precipitation > 0.1 || isWetWeatherCode(slot.weatherCode) ? 0.35 : 1;
 	}
 
-	return slot.precipitationProbability >= precipitation.lockProbability
-		? 0.45
-		: slot.precipitationProbability >= precipitation.limitProbability
-			? 0.75
-			: 1;
+	if (slot.precipitationProbability >= precipitation.lockProbability) return 0.45;
+	return slot.precipitationProbability >= precipitation.limitProbability ? 0.75 : 1;
 }
 
-type NectarScores = {
-	temp: number;
-	humidity: number;
-	vpd: number;
-	light: number;
-};
-
-type NectarAverages = {
-	temp: number;
-	humidity: number;
-	vpd: number;
-	light: number;
-};
-
 function limitingDriver(
-	scores: NectarScores,
-	averages: NectarAverages,
+	scores: NectarMetrics,
+	averages: NectarMetrics,
 	profile: NectarGateProfile,
 ): string {
 	const limiting = Object.entries(scores).sort((a, b) => a[1] - b[1])[0][0];
@@ -159,19 +147,14 @@ function inOptimalRange(value: number, range: RangeGate): boolean {
 	return value >= range.optimalLow && value <= range.optimalHigh;
 }
 
+function bandInterpretation(value: number, range: RangeGate, low: string, high: string): string {
+	if (inOptimalRange(value, range)) return 'In band';
+	return value < range.optimalLow ? low : high;
+}
+
 function tempInterpretation(value: number, range: RangeGate): string {
 	if (inOptimalRange(value, range)) return 'In band';
 	return value < range.optimalLow ? (value < range.absoluteLow ? 'Cold' : 'Cool') : 'Hot';
-}
-
-function humidityInterpretation(value: number, range: RangeGate): string {
-	if (inOptimalRange(value, range)) return 'In band';
-	return value < range.optimalLow ? 'Dry' : 'Humid';
-}
-
-function vpdInterpretation(value: number, range: RangeGate): string {
-	if (inOptimalRange(value, range)) return 'In band';
-	return value < range.optimalLow ? 'Low' : 'High';
 }
 
 function lightInterpretation(value: number, range: RangeGate): string {
@@ -180,33 +163,25 @@ function lightInterpretation(value: number, range: RangeGate): string {
 	return value >= range.absoluteLow ? 'Dim' : 'Low';
 }
 
+function emptyNectarFlow(driver: string): NectarFlow {
+	return { rating: 'none', driver, factors: [] };
+}
+
 function calculateNectarFlow(today: WeatherDay, currentIso: string): NectarFlow {
 	const profile = nectarGateProfile(today.dateKey);
 
-	if (!profile.active) {
-		return {
-			rating: 'none',
-			driver: 'Dormant season',
-			factors: [],
-		};
-	}
+	if (!profile.active) return emptyNectarFlow('Dormant season');
 
 	const slots = today.slots
 		.filter(hasSiteSignals)
 		.filter((slot) => slot.time >= currentIso && slot.isDay);
 
-	if (slots.length === 0) {
-		return {
-			rating: 'none',
-			driver: 'Solar cycle offline',
-			factors: [],
-		};
-	}
+	if (slots.length === 0) return emptyNectarFlow('Solar cycle offline');
 
-	let tempScoreSum = 0;
-	let humidityScoreSum = 0;
-	let vpdScoreSum = 0;
-	let lightScoreSum = 0;
+	let tempScore = 0;
+	let humidityScore = 0;
+	let vpdScore = 0;
+	let lightScore = 0;
 	let avgTemp = 0;
 	let avgHumidity = 0;
 	let avgVpd = 0;
@@ -214,34 +189,35 @@ function calculateNectarFlow(today: WeatherDay, currentIso: string): NectarFlow 
 
 	for (const slot of slots) {
 		const penalty = wetPenalty(slot);
-		tempScoreSum += scoreRange(slot.temperature, profile.temperature) * penalty;
-		humidityScoreSum += scoreRange(slot.humidity, profile.humidity) * penalty;
-		vpdScoreSum += scoreRange(slot.vapourPressureDeficit, profile.vapourPressureDeficit) * penalty;
-		lightScoreSum += scoreRange(slot.shortwaveRadiation, profile.shortwaveRadiation) * penalty;
+		tempScore += scoreRange(slot.temperature, profile.temperature) * penalty;
+		humidityScore += scoreRange(slot.humidity, profile.humidity) * penalty;
+		vpdScore += scoreRange(slot.vapourPressureDeficit, profile.vapourPressureDeficit) * penalty;
+		lightScore += scoreRange(slot.shortwaveRadiation, profile.shortwaveRadiation) * penalty;
 		avgTemp += slot.temperature;
 		avgHumidity += slot.humidity;
 		avgVpd += slot.vapourPressureDeficit;
 		avgLight += slot.shortwaveRadiation;
 	}
 
-	const tempScore = tempScoreSum / slots.length;
-	const humidityScore = humidityScoreSum / slots.length;
-	const vpdScore = vpdScoreSum / slots.length;
-	const lightScore = lightScoreSum / slots.length;
-	avgTemp /= slots.length;
-	avgHumidity /= slots.length;
-	avgVpd /= slots.length;
-	avgLight /= slots.length;
-	const combined = tempScore * 0.3 + humidityScore * 0.2 + vpdScore * 0.25 + lightScore * 0.25;
-	const rating: NectarFlow['rating'] =
-		combined >= 0.7 ? 'high' : combined >= 0.45 ? 'moderate' : combined >= 0.2 ? 'low' : 'none';
-	const scores = {
+	const total = slots.length;
+	tempScore /= total;
+	humidityScore /= total;
+	vpdScore /= total;
+	lightScore /= total;
+	avgTemp /= total;
+	avgHumidity /= total;
+	avgVpd /= total;
+	avgLight /= total;
+
+	const scores: NectarMetrics = {
 		temp: tempScore,
 		humidity: humidityScore,
 		vpd: vpdScore,
 		light: lightScore,
 	};
-
+	const combined = tempScore * 0.3 + humidityScore * 0.2 + vpdScore * 0.25 + lightScore * 0.25;
+	const rating: NectarFlow['rating'] =
+		combined >= 0.7 ? 'high' : combined >= 0.45 ? 'moderate' : combined >= 0.2 ? 'low' : 'none';
 	const driver =
 		combined >= 0.7
 			? 'Thermal, VPD, and solar in band'
@@ -264,13 +240,13 @@ function calculateNectarFlow(today: WeatherDay, currentIso: string): NectarFlow 
 			{
 				label: 'Moisture',
 				value: `${Math.round(avgHumidity)}%`,
-				interpretation: humidityInterpretation(avgHumidity, profile.humidity),
+				interpretation: bandInterpretation(avgHumidity, profile.humidity, 'Dry', 'Humid'),
 				status: factorStatus(humidityScore),
 			},
 			{
 				label: 'VPD',
 				value: `${Math.round(avgVpd * 100) / 100} kPa`,
-				interpretation: vpdInterpretation(avgVpd, profile.vapourPressureDeficit),
+				interpretation: bandInterpretation(avgVpd, profile.vapourPressureDeficit, 'Low', 'High'),
 				status: factorStatus(vpdScore),
 			},
 			{

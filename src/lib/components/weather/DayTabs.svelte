@@ -1,50 +1,42 @@
 <script lang="ts">
-const { days, selected, onselect } = $props<{
-	days: {
-		label: string;
-		date: string;
-		dateKey: string;
-		status: 'green' | 'yellow' | 'red';
-		metricLabel: string | null;
-	}[];
+import type { DaySummary } from '#lib/utils/forecast.ts';
+
+const {
+	days,
+	selected,
+	onselect,
+}: {
+	days: DaySummary[];
 	selected: number;
 	onselect: (dateKey: string) => void;
-}>();
+} = $props();
 </script>
 
-<div class="day-selector-shell">
-	<nav class="day-selector" style={`--day-count: ${days.length}`} aria-label="Window grid">
-		{#each days as day, i (day.dateKey)}
-			<button
-				type="button"
-				class:active={i === selected}
-				class="day-tab"
-				onclick={() => onselect(day.dateKey)}
-				aria-pressed={i === selected}
-				aria-label={`Open ${day.label} ${day.date} grid`}
-			>
-				<div class="day-head">
-					<span class="day-label">{day.label}</span>
-					<span class="day-mark {day.status}"></span>
-				</div>
-				<div class="day-meta">
-					<span class="day-date">{day.date}</span>
-					{#if day.metricLabel}
-						<span class="day-metric">{day.metricLabel}</span>
-					{/if}
-				</div>
-			</button>
-		{/each}
-	</nav>
-</div>
+<nav class="day-selector" style:--day-count={days.length} aria-label="Window grid">
+	{#each days as day, i (day.dateKey)}
+		<button
+			type="button"
+			class={['day-tab', { active: i === selected }]}
+			onclick={() => onselect(day.dateKey)}
+			aria-pressed={i === selected}
+			aria-label={`Open ${day.label} ${day.date} grid`}
+		>
+			<div class="day-head">
+				<span class="day-label">{day.label}</span>
+				<span class="day-mark {day.status}"></span>
+			</div>
+			<div class="day-meta">
+				<span class="day-date">{day.date}</span>
+				<span class="day-metric">{day.metricLabel}</span>
+			</div>
+		</button>
+	{/each}
+</nav>
 
 <style>
-	.day-selector-shell {
-		min-width: 0;
-	}
-
 	.day-selector {
 		display: grid;
+		min-width: 0;
 		grid-template-columns: repeat(var(--day-count), minmax(0, 1fr));
 		gap: var(--border);
 		background: var(--color-line-strong);

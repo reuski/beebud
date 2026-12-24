@@ -1,6 +1,6 @@
 <script lang="ts">
-import type { BestWindow, OpsAlert, OpsReadinessItem } from '$lib/utils/ops';
-import { signalStatusLabels } from '$lib/utils/signals';
+import type { BestWindow, OpsAlert, OpsReadinessItem } from '#lib/utils/ops.ts';
+import { signalStatusLabels } from '#lib/utils/signals.ts';
 
 const {
 	bestWindow,
@@ -202,16 +202,11 @@ const {
 
 	.alert-row,
 	.readiness-row {
+		--row-accent: var(--color-line);
 		display: grid;
 		gap: var(--space-2);
 		min-width: 0;
 		padding: var(--space-3) var(--space-4);
-		background: var(--color-panel-alt);
-	}
-
-	.alert-row,
-	.readiness-row {
-		--row-accent: var(--color-line);
 		background:
 			linear-gradient(90deg, var(--row-accent) 0 var(--space-1), transparent 0),
 			var(--color-panel-alt);
@@ -288,10 +283,6 @@ const {
 	@container (min-width: 32rem) {
 		.window-main {
 			gap: var(--space-1) var(--space-4);
-		}
-
-		.readiness-row {
-			padding: var(--space-3) var(--space-4);
 		}
 	}
 </style>
